@@ -44,41 +44,88 @@ st.info(f"⏱️ **Target Takt Time**: {takt_time_sec:.2f} s/pair | **Working Ho
 # --- STEP 1: SINGLE INPUT TABLE ---
 st.markdown("---")
 st.subheader("1. Process Input Data & Actual MP Configuration")
-st.write("Enter Process Name, Base CT, and Allowance. **Actual MP** auto-calculates (rounded up) and can be adjusted manually.")
+st.write("Edit rows in the table first, then click **Apply & Update Animation** below to refresh the simulation.")
 
 if "line_data" not in st.session_state:
     st.session_state.line_data = pd.DataFrame({
         "Nama Proses": ["st collar lining", "attach collar foam", "spray glue upper", "reverse collar lining", "st counter", "st edge upper", "punching", "insert lace"],
         "Cycle Time Base (s)": [25.0, 18.0, 20.0, 20.0, 30.0, 18.0, 25.0, 36.0],
-        "Allowance (%)": [10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0]
+        "Allowance (%)": [10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0],
+        "Manual MP": [None] * 8
     })
 
-temp_df = st.session_state.line_data.copy()
-temp_df["Standard Time (s)"] = temp_df["Cycle Time Base (s)"] * (1 + temp_df["Allowance (%)"] / 100)
+def build_display_df(base_df: pd.DataFrame, takt: float) -> pd.DataFrame:
+    out = base_df.copy()
+    if "Manual MP" not in out.columns:
+        out["Manual MP"] = None
+    out["Cycle Time Base (s)"] = pd.to_numeric(out["Cycle Time Base (s)"], errors="coerce").fillna(1.0).clip(lower=0.1)
+    out["Allowance (%)"] = pd.to_numeric(out["Allowance (%)"], errors="coerce").fillna(0.0).clip(lower=0.0, upper=100.0)
+    out["Standard Time (s)"] = out["Cycle Time Base (s)"] * (1.0 + out["Allowance (%)"] / 100.0)
+    out["Auto MP"] = out["Standard Time (s)"].apply(lambda st_val: max(1, math.ceil(st_val / takt)) if takt > 0 else 1)
+    out["Actual MP"] = out.apply(
+        lambda r: int(r["Manual MP"]) if pd.notna(r["Manual MP"]) and int(r["Manual MP"]) >= 1 else int(r["Auto MP"]),
+        axis=1
+    )
+    return out[["Nama Proses", "Cycle Time Base (s)", "Allowance (%)", "Standard Time (s)", "Auto MP", "Actual MP"]]
 
-temp_df["Auto MP"] = temp_df["Standard Time (s)"].apply(lambda st_val: max(1, math.ceil(st_val / takt_time_sec)) if takt_time_sec > 0 else 1)
-temp_df["Actual MP"] = temp_df["Auto MP"]
+display_df = build_display_df(st.session_state.line_data, takt_time_sec)
 
-edited_df = st.data_editor(
-    temp_df[["Nama Proses", "Cycle Time Base (s)", "Allowance (%)", "Standard Time (s)", "Actual MP"]],
-    num_rows="dynamic",
-    use_container_width=True,
-    column_config={
-        "Nama Proses": st.column_config.TextColumn("Process Name", required=True),
-        "Cycle Time Base (s)": st.column_config.NumberColumn("CT Base (s)", min_value=0.1, format="%.2f"),
-        "Allowance (%)": st.column_config.NumberColumn("Allowance (%)", min_value=0.0, max_value=100.0, format="%.1f"),
-        "Standard Time (s)": st.column_config.NumberColumn("Standard Time (s)", format="%.2f", disabled=True),
-        "Actual MP": st.column_config.NumberColumn("Actual MP (Adjustable)", min_value=1, step=1, required=True)
-    },
-    key="single_input_table"
-)
+with st.form("process_input_form", clear_on_submit=False):
+    edited_df = st.data_editor(
+        display_df,
+        num_rows="dynamic",
+        use_container_width=True,
+        column_config={
+            "Nama Proses": st.column_config.TextColumn("Process Name", required=True),
+            "Cycle Time Base (s)": st.column_config.NumberColumn("CT Base (s)", min_value=0.1, format="%.2f"),
+            "Allowance (%)": st.column_config.NumberColumn("Allowance (%)", min_value=0.0, max_value=100.0, format="%.1f"),
+            "Standard Time (s)": st.column_config.NumberColumn("Standard Time (s)", format="%.2f", disabled=True),
+            "Auto MP": st.column_config.NumberColumn("Auto MP", format="%d", disabled=True),
+            "Actual MP": st.column_config.NumberColumn("Actual MP (Adjustable)", min_value=1, step=1, required=True)
+        },
+        key="single_input_table"
+    )
 
-st.session_state.line_data = edited_df[["Nama Proses", "Cycle Time Base (s)", "Allowance (%)", "Actual MP"]]
+    col_btn1, col_btn2 = st.columns([2, 1])
+    with col_btn1:
+        apply_clicked = st.form_submit_button("🚀 Apply & Update Animation", type="primary", use_container_width=True)
+    with col_btn2:
+        reset_mp_clicked = st.form_submit_button("↺ Reset Actual MP to Auto", use_container_width=True)
 
-if not edited_df.empty and takt_time_sec > 0:
-    df = edited_df.copy()
+if apply_clicked or reset_mp_clicked:
+    clean_df = edited_df.copy()
+    clean_df["Nama Proses"] = clean_df["Nama Proses"].fillna("Unnamed Process").astype(str).str.strip()
+    clean_df.loc[clean_df["Nama Proses"] == "", "Nama Proses"] = "Unnamed Process"
+    clean_df["Cycle Time Base (s)"] = pd.to_numeric(clean_df["Cycle Time Base (s)"], errors="coerce").fillna(1.0).clip(lower=0.1)
+    clean_df["Allowance (%)"] = pd.to_numeric(clean_df["Allowance (%)"], errors="coerce").fillna(0.0).clip(lower=0.0, upper=100.0)
+    clean_df["Standard Time (s)"] = clean_df["Cycle Time Base (s)"] * (1.0 + clean_df["Allowance (%)"] / 100.0)
+    clean_df["Auto MP"] = clean_df["Standard Time (s)"].apply(lambda st_val: max(1, math.ceil(st_val / takt_time_sec)) if takt_time_sec > 0 else 1)
+    clean_df["Actual MP"] = pd.to_numeric(clean_df["Actual MP"], errors="coerce").fillna(clean_df["Auto MP"]).astype(int).clip(lower=1)
+
+    if reset_mp_clicked:
+        clean_df["Manual MP"] = None
+        clean_df["Actual MP"] = clean_df["Auto MP"]
+    else:
+        clean_df["Manual MP"] = clean_df.apply(
+            lambda r: int(r["Actual MP"]) if int(r["Actual MP"]) != int(r["Auto MP"]) else None,
+            axis=1
+        )
+
+    st.session_state.line_data = clean_df[["Nama Proses", "Cycle Time Base (s)", "Allowance (%)", "Manual MP"]]
+    st.session_state.committed_df = clean_df.copy()
+    st.session_state.sim_version = st.session_state.get("sim_version", 0) + 1
+    st.rerun()
+
+if "committed_df" not in st.session_state:
+    st.session_state.committed_df = build_display_df(st.session_state.line_data, takt_time_sec)
+    st.session_state.sim_version = 1
+
+df = st.session_state.committed_df.copy()
+df["Standard Time (s)"] = df["Cycle Time Base (s)"] * (1.0 + df["Allowance (%)"] / 100.0)
+sim_version = st.session_state.get("sim_version", 1)
+if not df.empty and takt_time_sec > 0:
     df["Effective CT (s)"] = df["Standard Time (s)"] / df["Actual MP"]
-    
+
     # 1. Manpower Utilization
     df["Theoretical MP"] = df["Standard Time (s)"] / takt_time_sec
     total_theo_mp = df["Theoretical MP"].sum()
@@ -89,14 +136,14 @@ if not edited_df.empty and takt_time_sec > 0:
     max_ct = df["Effective CT (s)"].max()
     bottleneck_idx = df["Effective CT (s)"].idxmax()
     bottleneck_process = df.loc[bottleneck_idx, "Nama Proses"]
-    
+
     total_effective_ct = df["Effective CT (s)"].sum()
     num_stations = len(df)
-    line_efficiency = (total_effective_ct / (max_ct * num_stations)) * 100
+    line_efficiency = (total_effective_ct / (max_ct * num_stations)) * 100 if (max_ct * num_stations) > 0 else 0
 
     # 3. Labor Productivity & Labor Cost per Pair (in USD $)
     labor_productivity = target_demand_per_hour / total_actual_mp if total_actual_mp > 0 else 0
-    
+
     monthly_working_hours = 173.0
     monthly_salary_usd = monthly_salary_idr / fx_rate if fx_rate > 0 else 0
     hourly_salary_usd = monthly_salary_usd / monthly_working_hours if monthly_working_hours > 0 else 0
@@ -106,7 +153,7 @@ if not edited_df.empty and takt_time_sec > 0:
     # METRICS SUMMARY
     st.markdown("---")
     st.subheader("📊 Key Performance Indicators (KPIs)")
-    
+
     row1_c1, row1_c2, row1_c3 = st.columns(3)
     row1_c1.metric("🎯 MP Utilization", f"{mp_utilization:.1f}%")
     row1_c2.metric("📊 Line Efficiency", f"{line_efficiency:.1f}%")
@@ -120,9 +167,9 @@ if not edited_df.empty and takt_time_sec > 0:
     # --- STEP 2: CANVAS ANIMATION ---
     st.markdown("---")
     st.subheader("2. 🎬 Shoe Production Line Simulation (One-Piece Flow)")
-    st.caption("Simulation runs for 1 Hour (3600 Seconds). Clean conveyor view with orthogonal motion and accurate WIP/queue count badges.")
+    st.caption(f"Simulation runs for 1 Hour (3600 Seconds). Active Simulation v{sim_version} (updates when 'Apply & Update Animation' is clicked).")
 
-    line_stations = []
+    flat_stations = []
     global_station_index = 0
 
     for idx, row in df.iterrows():
@@ -132,9 +179,8 @@ if not edited_df.empty and takt_time_sec > 0:
         eff_ct = float(row["Effective CT (s)"])
         is_bn = (p_name == bottleneck_process)
 
-        sub_stations = []
         for m in range(mp_count):
-            sub_stations.append({
+            flat_stations.append({
                 "station_id": global_station_index,
                 "process_name": p_name,
                 "display_name": f"{p_name} ({m+1})" if mp_count > 1 else p_name,
@@ -143,16 +189,6 @@ if not edited_df.empty and takt_time_sec > 0:
                 "is_bottleneck": is_bn
             })
             global_station_index += 1
-        
-        line_stations.append({
-            "process_name": p_name,
-            "sub_stations": sub_stations
-        })
-
-    flat_stations = []
-    for group in line_stations:
-        for sub in group["sub_stations"]:
-            flat_stations.append(sub)
 
     stations_json = json.dumps(flat_stations)
     takt_val = float(takt_time_sec)
@@ -269,6 +305,7 @@ if not edited_df.empty and takt_time_sec > 0:
         </div>
 
         <script>
+            const SIM_VERSION = {sim_version};
             const stations = {stations_json};
             const taktTime = {takt_val};
             const MAX_TIME = 3600.0;
@@ -280,8 +317,9 @@ if not edited_df.empty and takt_time_sec > 0:
             const speedValSpan = document.getElementById("speed-val");
             const speedRangeInput = document.getElementById("speedRange");
 
-            if (!window.simState) {{
+            if (!window.simState || window.simState.version !== SIM_VERSION) {{
                 window.simState = {{
+                    version: SIM_VERSION,
                     timeElapsed: 0.0,
                     isRunning: false,
                     isFinished: false,
@@ -291,10 +329,9 @@ if not edited_df.empty and takt_time_sec > 0:
                     lastTimestamp: null,
                     speedMultiplier: 20.0
                 }};
-            }} else {{
-                speedRangeInput.value = window.simState.speedMultiplier;
-                speedValSpan.innerText = window.simState.speedMultiplier;
             }}
+            speedRangeInput.value = window.simState.speedMultiplier;
+            speedValSpan.innerText = window.simState.speedMultiplier;
 
             let mediaRecorder = null;
             let recordedChunks = [];
@@ -324,7 +361,6 @@ if not edited_df.empty and takt_time_sec > 0:
                 ctx.fillStyle = "#dcedc8";
                 ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-                // Konveyor Utama
                 ctx.fillStyle = "#f1f8e9";
                 ctx.strokeStyle = "#1f2937";
                 ctx.lineWidth = 1.5;
@@ -337,7 +373,6 @@ if not edited_df.empty and takt_time_sec > 0:
                     let tableY = pos.tableY;
                     let isTop = pos.isTop;
 
-                    // Meja Operator
                     ctx.fillStyle = stn.is_bottleneck ? "#dc2626" : "#2563eb";
                     ctx.fillRect(x - tableWidth/2, tableY - tableHeight/2, tableWidth, tableHeight);
                     ctx.strokeStyle = "#ffffff";
@@ -363,7 +398,6 @@ if not edited_df.empty and takt_time_sec > 0:
                         ctx.fillText(stn.display_name, x, tableY + tableHeight/2 + 21);
                     }}
 
-                    // Operator Icon
                     let opX = x - (tableWidth/2 + 6);
                     ctx.fillStyle = "#000000";
                     ctx.beginPath();
@@ -376,7 +410,6 @@ if not edited_df.empty and takt_time_sec > 0:
                     ctx.arc(opX, tableY, Math.max(6, tableWidth/2.8), Math.PI * 0.72, Math.PI * 1.28);
                     ctx.stroke();
 
-                    // Hitung total sepatu yang terkait di stasiun ini (working + fetching + conveyor_wait antre)
                     let uniqueProcesses = [...new Set(stations.map(s => s.process_name))];
                     let stnProcessName = stn.process_name;
                     let processIndex = uniqueProcesses.indexOf(stnProcessName);
@@ -406,7 +439,6 @@ if not edited_df.empty and takt_time_sec > 0:
                     }}
                 }});
 
-                // Render produk sepatu
                 window.simState.products.forEach(function(prod) {{
                     let isQueued = (prod.status === 'queued' || prod.status === 'conveyor_wait');
                     ctx.fillStyle = isQueued ? "#fee2e2" : "#ffffff";
@@ -437,7 +469,7 @@ if not edited_df.empty and takt_time_sec > 0:
                 ctx.font = "bold 11px Arial";
                 ctx.textAlign = "left";
                 ctx.fillText("⏱️ Time: " + window.simState.timeElapsed.toFixed(0) + "s   |   📦 Output: " + window.simState.finishedCount + " Pairs   |   🔄 WIP: " + totalWipInLine + " Pairs" + (window.simState.isFinished ? " — ✅ COMPLETED" : ""), 10, 252);
-                
+
                 timerDisplay.innerText = "⏱️ Simulation Time: " + window.simState.timeElapsed.toFixed(1) + "s / 3600.0s (Speed: " + window.simState.speedMultiplier + "x)" + (window.simState.isFinished ? " — Completed!" : "");
             }}
 
@@ -480,21 +512,21 @@ if not edited_df.empty and takt_time_sec > 0:
                 window.simState.products.forEach(function(prod, idx) {{
                     let targetProcName = uniqueProcesses[prod.currentProcessStep];
                     let candidateStations = stations.map((s, i) => Object.assign({{}}, s, {{ idx: i }})).filter(s => s.process_name === targetProcName);
-                    
+
                     let availableStation = candidateStations.find(cs => !window.simState.products.some(p => p.currentStationIdx === cs.idx && (p.status === 'working' || p.status === 'fetching_x' || p.status === 'fetching_y' || p.status === 'returning_y' || p.status === 'returning_x')));
 
                     if (prod.status === 'conveyor' || prod.status === 'conveyor_wait') {{
                         if (availableStation) {{
                             prod.currentStationIdx = availableStation.idx;
                             let targetPos = getStationCoords(availableStation.idx);
-                            
+
                             prod.targetX = targetPos.x;
                             prod.targetY = targetPos.tableY;
                             prod.status = 'fetching_x';
                         }} else {{
                             let firstStationOfProc = candidateStations[0];
                             let targetPos = getStationCoords(firstStationOfProc.idx);
-                            
+
                             let aheadCount = 0;
                             for (let j = 0; j < idx; j++) {{
                                 if (window.simState.products[j].currentProcessStep === prod.currentProcessStep && (window.simState.products[j].status === 'conveyor_wait' || window.simState.products[j].status === 'conveyor')) {{
@@ -606,10 +638,10 @@ if not edited_df.empty and takt_time_sec > 0:
                 if (!window.simState.isRunning && !window.simState.isFinished) {{
                     startSimulation();
                 }}
-                
+
                 recordedChunks = [];
                 const stream = canvas.captureStream(30);
-                
+
                 let options = {{ mimeType: 'video/webm; codecs=vp9' }};
                 if (!MediaRecorder.isTypeSupported(options.mimeType)) {{
                     options = {{ mimeType: 'video/webm' }};
@@ -688,7 +720,7 @@ if not edited_df.empty and takt_time_sec > 0:
     # --- STEP 3: YAMAZUMI CHART ---
     st.markdown("---")
     st.subheader("3. Yamazumi Chart (Effective CT vs Takt Time Analysis)")
-    
+
     fig_bar = go.Figure()
     colors = ['#EF4444' if i == bottleneck_idx else '#3B82F6' for i in range(len(df))]
 
@@ -701,23 +733,23 @@ if not edited_df.empty and takt_time_sec > 0:
     ))
 
     fig_bar.add_hline(
-        y=takt_time_sec, 
-        line_dash="dash", 
-        line_color="red", 
+        y=takt_time_sec,
+        line_dash="dash",
+        line_color="red",
         annotation_text=f"Target Takt Time ({takt_time_sec:.1f}s)"
     )
 
     fig_bar.update_layout(height=380, template="plotly_white")
-    st.plotly_chart(fig_bar, use_container_width=True, key="yamazumi_chart_final_v17")
+    st.plotly_chart(fig_bar, use_container_width=True, key=f"yamazumi_chart_{sim_version}")
 
     # --- STEP 4: INDUSTRIAL ENGINEERING (IE) EXECUTIVE SUMMARY ---
     st.markdown("---")
     st.subheader("📋 4. Industrial Engineering (IE) Executive Summary")
-    
+
     st.markdown(f"""
     * **Bottleneck Identification & Action**: Process **`{bottleneck_process}`** acts as the primary constraint with an Effective CT of **`{max_ct:.2f}s`**. Instead of adding headcount (which degrades MP utilization), prioritize **method engineering** or **operator upskilling** to reduce cycle time.
     * **Key Performance Indicators (KPIs & Cost)**:
-      * **Manpower Utilization**: **`{mp_utilization:.1f}%`** *(Recommended standard: **$\ge$ 85%**).* If below target, optimize work allocation rather than adding workers.
+      * **Manpower Utilization**: **`{mp_utilization:.1f}%`** *(Recommended standard: **85% or higher**).* If below target, optimize work allocation rather than adding workers.
       * **Line Efficiency**: **`{line_efficiency:.1f}%`** *(Cycle time balance across stations).*
       * **Labor Productivity**: **`{labor_productivity:.1f} Pairs/Person/Hour`**.
       * **Labor Cost per Pair**: **`${labor_cost_per_pair_usd:,.2f} USD`** *(Calculated from monthly salary of Rp{monthly_salary_idr:,.0f}, FX rate of Rp{fx_rate:,.0f}, standard divider of **173 hours/month**, total manpower of `{total_actual_mp}`, and target production rate).*
