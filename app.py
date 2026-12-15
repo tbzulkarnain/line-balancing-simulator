@@ -308,7 +308,7 @@ if not df.empty and takt_time_sec > 0:
     </head>
     <body>
         <div id="canvas-container">
-            <h4 id="timer-display" style="margin: 0 0 6px 0; color: #1e293b; font-size: 14px;">⏱️ Simulation Time: 0.0s / 3600.0s | 🎯 Takt Time: {takt_time_sec:.1f}s/pair</h4>
+            <h4 id="timer-display" style="margin: 0 0 6px 0; color: #1e293b; font-size: 14px;">⏱️ Simulation Time: 0.0s / 3600.0s (1 Hour)</h4>
             <canvas id="simCanvas" width="1040" height="260"></canvas>
             <div class="panel">
                 <div class="controls">
@@ -381,16 +381,6 @@ if not df.empty and takt_time_sec > 0:
                 ctx.fillStyle = "#dcedc8";
                 ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-                // Badge informasi Takt Time di pojok kanan atas canvas
-                ctx.fillStyle = "#0f172a";
-                ctx.beginPath();
-                ctx.roundRect(canvas.width - 178, 8, 168, 22, 5);
-                ctx.fill();
-                ctx.fillStyle = "#f8fafc";
-                ctx.font = "bold 11px Arial";
-                ctx.textAlign = "right";
-                ctx.fillText("🎯 Takt Time: " + taktTime.toFixed(1) + "s / pair", canvas.width - 18, 23);
-
                 ctx.fillStyle = "#f1f8e9";
                 ctx.strokeStyle = "#1f2937";
                 ctx.lineWidth = 1.5;
@@ -403,21 +393,16 @@ if not df.empty and takt_time_sec > 0:
                     let tableY = pos.tableY;
                     let isTop = pos.isTop;
 
-                    let hasShoeAssigned = window.simState.products.some(p =>
-                        p.currentStationIdx === i &&
-                        (p.status === 'working' || p.status === 'fetching_x' || p.status === 'fetching_y')
-                    );
-
-                    let baseColor = "#2563eb";
+                    let stnColor = "#2563eb";
                     if (stn.is_bottleneck) {{
-                        baseColor = "#dc2626";
+                        stnColor = "#dc2626";
                     }} else if (stn.is_over_takt) {{
-                        baseColor = "#f59e0b";
+                        stnColor = "#f59e0b";
                     }}
 
-                    ctx.fillStyle = hasShoeAssigned ? baseColor : "#94a3b8";
+                    ctx.fillStyle = stnColor;
                     ctx.fillRect(x - tableWidth/2, tableY - tableHeight/2, tableWidth, tableHeight);
-                    ctx.strokeStyle = hasShoeAssigned ? "#ffffff" : "#64748b";
+                    ctx.strokeStyle = "#ffffff";
                     ctx.lineWidth = 1;
                     ctx.strokeRect(x - tableWidth/2, tableY - tableHeight/2, tableWidth, tableHeight);
 
@@ -441,32 +426,16 @@ if not df.empty and takt_time_sec > 0:
                     }}
 
                     let opX = x - (tableWidth/2 + 6);
-                    ctx.fillStyle = hasShoeAssigned ? "#000000" : "#64748b";
+                    ctx.fillStyle = "#000000";
                     ctx.beginPath();
                     ctx.arc(opX, tableY, Math.max(3.5, tableWidth/4), 0, Math.PI * 2);
                     ctx.fill();
 
-                    ctx.strokeStyle = hasShoeAssigned ? "#000000" : "#64748b";
+                    ctx.strokeStyle = "#000000";
                     ctx.lineWidth = 1.2;
                     ctx.beginPath();
                     ctx.arc(opX, tableY, Math.max(6, tableWidth/2.8), Math.PI * 0.72, Math.PI * 1.28);
                     ctx.stroke();
-
-                    if (!hasShoeAssigned) {{
-                        let badgeY = isTop ? (tableY - tableHeight/2 - 26) : (tableY + tableHeight/2 + 32);
-                        ctx.fillStyle = "#fef3c7";
-                        ctx.strokeStyle = "#d97706";
-                        ctx.lineWidth = 0.8;
-                        ctx.beginPath();
-                        ctx.roundRect(x - 24, badgeY - 6, 48, 11, 3);
-                        ctx.fill();
-                        ctx.stroke();
-
-                        ctx.fillStyle = "#92400e";
-                        ctx.font = "bold 8px Arial";
-                        ctx.textAlign = "center";
-                        ctx.fillText("NO SHOE", x, badgeY + 2);
-                    }}
 
                     let uniqueProcesses = [...new Set(stations.map(s => s.process_name))];
                     let stnProcessName = stn.process_name;
@@ -528,7 +497,7 @@ if not df.empty and takt_time_sec > 0:
                 ctx.textAlign = "left";
                 ctx.fillText("⏱️ Time: " + window.simState.timeElapsed.toFixed(0) + "s   |   🎯 Takt: " + taktTime.toFixed(1) + "s   |   📦 Output: " + window.simState.finishedCount + " Pairs   |   🔄 WIP: " + totalWipInLine + " Pairs" + (window.simState.isFinished ? " — ✅ COMPLETED" : ""), 10, 252);
 
-                timerDisplay.innerText = "⏱️ Simulation Time: " + window.simState.timeElapsed.toFixed(1) + "s / 3600.0s | 🎯 Takt Time: " + taktTime.toFixed(1) + "s/pair (Speed: " + window.simState.speedMultiplier + "x)" + (window.simState.isFinished ? " — Completed!" : "");
+                timerDisplay.innerText = "⏱️ Simulation Time: " + window.simState.timeElapsed.toFixed(1) + "s / 3600.0s (Speed: " + window.simState.speedMultiplier + "x)" + (window.simState.isFinished ? " — Completed!" : "");
             }}
 
             function update(timestamp) {{
