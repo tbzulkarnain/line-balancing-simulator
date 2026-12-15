@@ -44,7 +44,7 @@ st.info(f"⏱️ **Target Takt Time**: {takt_time_sec:.2f} s/pair | **Working Ho
 # --- STEP 1: SINGLE INPUT TABLE ---
 st.markdown("---")
 st.subheader("1. Process Input Data & Actual MP Configuration")
-st.caption("Tekan Enter setelah mengubah nilai di tabel, lalu klik Apply & Update Animation di bawah.")
+st.caption("Tekan Enter setelah mengubah nilai di tabel, lalu klik Apply & Update Animation di bawah. Bisa diedit berkali-kali tanpa refresh halaman.")
 
 default_processes = [
     "st collar lining", "attach collar foam", "spray glue upper",
@@ -104,7 +104,7 @@ with st.form("process_input_form", clear_on_submit=False):
             "Auto MP": st.column_config.NumberColumn("Auto MP", format="%d", disabled=True),
             "Actual MP": st.column_config.NumberColumn("Actual MP (Adjustable)", min_value=1, step=1, format="%d", required=True),
         },
-        key=f"single_input_table_{st.session_state.sim_version}"
+        key="single_input_table_form"
     )
 
     col_btn1, col_btn2 = st.columns([2, 1])
@@ -135,6 +135,7 @@ if apply_clicked or reset_mp_clicked:
     st.session_state.line_data = clean_df[["Nama Proses", "Cycle Time Base (s)", "Allowance (%)", "Manual MP"]].copy()
     st.session_state.committed_df = clean_df.copy()
     st.session_state.sim_version += 1
+    st.rerun()
 
 df = st.session_state.committed_df.copy()
 df["Standard Time (s)"] = df["Cycle Time Base (s)"] * (1.0 + df["Allowance (%)"] / 100.0)
