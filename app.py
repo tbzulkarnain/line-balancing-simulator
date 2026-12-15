@@ -185,7 +185,7 @@ if not df.empty and takt_time_sec > 0:
     # --- STEP 2: CANVAS ANIMATION ---
     st.markdown("---")
     st.subheader("2. 🎬 Shoe Production Line Simulation (One-Piece Flow)")
-    st.caption(f"Simulation runs for 1 Hour (3600 Seconds). Active Simulation v{sim_version} (updates when 'Apply & Update Animation' is clicked).")
+    st.caption(f"Simulation runs for 1 Hour (3600 Seconds). Red = Primary Bottleneck | Orange = Over Takt Time | Blue = Within Takt Time. (v{sim_version})")
 
     flat_stations = []
     global_station_index = 0
@@ -196,6 +196,7 @@ if not df.empty and takt_time_sec > 0:
         std_time = float(row["Standard Time (s)"])
         eff_ct = float(row["Effective CT (s)"])
         is_bn = (p_name == bottleneck_process)
+        is_over_takt = bool(eff_ct > takt_time_sec and not is_bn)
 
         for m in range(mp_count):
             flat_stations.append({
@@ -204,7 +205,8 @@ if not df.empty and takt_time_sec > 0:
                 "display_name": f"{p_name} ({m+1})" if mp_count > 1 else p_name,
                 "std_time": std_time,
                 "eff_ct": eff_ct,
-                "is_bottleneck": is_bn
+                "is_bottleneck": is_bn,
+                "is_over_takt": is_over_takt
             })
             global_station_index += 1
 
@@ -391,7 +393,15 @@ if not df.empty and takt_time_sec > 0:
                     let tableY = pos.tableY;
                     let isTop = pos.isTop;
 
-                    ctx.fillStyle = stn.is_bottleneck ? "#dc2626" : "#2563eb";
+                    // Merah = Bottleneck utama, Oranye = Over Takt Time, Biru = Normal
+                    let stnColor = "#2563eb";
+                    if (stn.is_bottleneck) {{
+                        stnColor = "#dc2626";
+                    }} else if (stn.is_over_takt) {{
+                        stnColor = "#f59e0b";
+                    }}
+
+                    ctx.fillStyle = stnColor;
                     ctx.fillRect(x - tableWidth/2, tableY - tableHeight/2, tableWidth, tableHeight);
                     ctx.strokeStyle = "#ffffff";
                     ctx.lineWidth = 1;
@@ -446,7 +456,7 @@ if not df.empty and takt_time_sec > 0:
                     }}).length;
 
                     if (countAtStation > 0) {{
-                        ctx.fillStyle = stn.is_bottleneck ? "#dc2626" : "#047857";
+                        ctx.fillStyle = stn.is_bottleneck ? "#dc2626" : (stn.is_over_takt ? "#d97706" : "#047857");
                         ctx.beginPath();
                         ctx.roundRect(x + (tableWidth/2 + 2), tableY - 9, 24, 12, 2);
                         ctx.fill();
@@ -735,7 +745,7 @@ if not df.empty and takt_time_sec > 0:
 
     st.components.v1.html(html_code, height=415, scrolling=False)
 
-# --- STEP 3: YAMAZUMI CHART ---
+    # --- STEP 3: YAMAZUMI CHART ---
     st.markdown("---")
     st.subheader("3. Yamazumi Chart (Effective CT vs Takt Time Analysis)")
 
@@ -746,11 +756,11 @@ if not df.empty and takt_time_sec > 0:
     colors = []
     for i, row_item in df.iterrows():
         if i == bottleneck_idx:
-            colors.append("#EF4444")  # Primary Bottleneck (Merah)
+            colors.append("#EF4444")
         elif row_item["Effective CT (s)"] > takt_time_sec:
-            colors.append("#F59E0B")  # Over Takt Time / Secondary Constraint (Oranye)
+            colors.append("#F59E0B")
         else:
-            colors.append("#3B82F6")  # Within Takt Time (Biru)
+            colors.append("#3B82F6")
 
     fig_bar.add_trace(go.Bar(
         x=df["Nama Proses"],
