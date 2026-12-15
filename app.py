@@ -44,29 +44,49 @@ st.info(f"⏱️ **Target Takt Time**: {takt_time_sec:.2f} s/pair | **Working Ho
 # --- STEP 1: SINGLE INPUT TABLE ---
 st.markdown("---")
 st.subheader("1. Process Input Data & Actual MP Configuration")
-st.write("Edit rows in the table first, then click **Apply & Update Animation** below to refresh the simulation.")
+st.caption("Tekan Enter setelah mengubah nilai di tabel, lalu klik Apply & Update Animation di bawah.")
+
+default_processes = [
+    "st collar lining", "attach collar foam", "spray glue upper",
+    "reverse collar lining", "st counter", "st edge upper",
+    "punching", "insert lace"
+]
 
 if "line_data" not in st.session_state:
     st.session_state.line_data = pd.DataFrame({
-        "Nama Proses": ["st collar lining", "attach collar foam", "spray glue upper", "reverse collar lining", "st counter", "st edge upper", "punching", "insert lace"],
+        "Nama Proses": default_processes,
         "Cycle Time Base (s)": [25.0, 18.0, 20.0, 20.0, 30.0, 18.0, 25.0, 36.0],
-        "Allowance (%)": [10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0],
-        "Manual MP": [None] * 8
+        "Allowance (%)": [10.0] * len(default_processes),
+        "Manual MP": [None] * len(default_processes),
     })
 
 def build_display_df(base_df: pd.DataFrame, takt: float) -> pd.DataFrame:
     out = base_df.copy()
     if "Manual MP" not in out.columns:
-        out["Manual MP"] = None
+        out["Manual MP"] = [None] * len(out)
     out["Cycle Time Base (s)"] = pd.to_numeric(out["Cycle Time Base (s)"], errors="coerce").fillna(1.0).clip(lower=0.1)
     out["Allowance (%)"] = pd.to_numeric(out["Allowance (%)"], errors="coerce").fillna(0.0).clip(lower=0.0, upper=100.0)
     out["Standard Time (s)"] = out["Cycle Time Base (s)"] * (1.0 + out["Allowance (%)"] / 100.0)
     out["Auto MP"] = out["Standard Time (s)"].apply(lambda st_val: max(1, math.ceil(st_val / takt)) if takt > 0 else 1)
-    out["Actual MP"] = out.apply(
-        lambda r: int(r["Manual MP"]) if pd.notna(r["Manual MP"]) and int(r["Manual MP"]) >= 1 else int(r["Auto MP"]),
-        axis=1
-    )
+
+    def _resolve_actual(r):
+        m_val = r.get("Manual MP", None)
+        if m_val is not None and not pd.isna(m_val):
+            try:
+                iv = int(float(m_val))
+                if iv >= 1:
+                    return iv
+            except (ValueError, TypeError):
+                pass
+        return int(r["Auto MP"])
+
+    out["Actual MP"] = out.apply(_resolve_actual, axis=1).astype(int)
     return out[["Nama Proses", "Cycle Time Base (s)", "Allowance (%)", "Standard Time (s)", "Auto MP", "Actual MP"]]
+
+if "committed_df" not in st.session_state:
+    st.session_state.committed_df = build_display_df(st.session_state.line_data, takt_time_sec)
+if "sim_version" not in st.session_state:
+    st.session_state.sim_version = 1
 
 display_df = build_display_df(st.session_state.line_data, takt_time_sec)
 
@@ -75,15 +95,16 @@ with st.form("process_input_form", clear_on_submit=False):
         display_df,
         num_rows="dynamic",
         use_container_width=True,
+        hide_index=True,
         column_config={
             "Nama Proses": st.column_config.TextColumn("Process Name", required=True),
             "Cycle Time Base (s)": st.column_config.NumberColumn("CT Base (s)", min_value=0.1, format="%.2f"),
             "Allowance (%)": st.column_config.NumberColumn("Allowance (%)", min_value=0.0, max_value=100.0, format="%.1f"),
             "Standard Time (s)": st.column_config.NumberColumn("Standard Time (s)", format="%.2f", disabled=True),
             "Auto MP": st.column_config.NumberColumn("Auto MP", format="%d", disabled=True),
-            "Actual MP": st.column_config.NumberColumn("Actual MP (Adjustable)", min_value=1, step=1, required=True)
+            "Actual MP": st.column_config.NumberColumn("Actual MP (Adjustable)", min_value=1, step=1, format="%d", required=True),
         },
-        key="single_input_table"
+        key=f"single_input_table_{st.session_state.sim_version}"
     )
 
     col_btn1, col_btn2 = st.columns([2, 1])
@@ -100,29 +121,25 @@ if apply_clicked or reset_mp_clicked:
     clean_df["Allowance (%)"] = pd.to_numeric(clean_df["Allowance (%)"], errors="coerce").fillna(0.0).clip(lower=0.0, upper=100.0)
     clean_df["Standard Time (s)"] = clean_df["Cycle Time Base (s)"] * (1.0 + clean_df["Allowance (%)"] / 100.0)
     clean_df["Auto MP"] = clean_df["Standard Time (s)"].apply(lambda st_val: max(1, math.ceil(st_val / takt_time_sec)) if takt_time_sec > 0 else 1)
-    clean_df["Actual MP"] = pd.to_numeric(clean_df["Actual MP"], errors="coerce").fillna(clean_df["Auto MP"]).astype(int).clip(lower=1)
+    clean_df["Actual MP"] = pd.to_numeric(clean_df["Actual MP"], errors="coerce").fillna(clean_df["Auto MP"]).round().astype(int).clip(lower=1)
 
     if reset_mp_clicked:
-        clean_df["Manual MP"] = None
+        clean_df["Manual MP"] = [None] * len(clean_df)
         clean_df["Actual MP"] = clean_df["Auto MP"]
     else:
-        clean_df["Manual MP"] = clean_df.apply(
-            lambda r: int(r["Actual MP"]) if int(r["Actual MP"]) != int(r["Auto MP"]) else None,
-            axis=1
-        )
+        clean_df["Manual MP"] = [
+            int(act) if int(act) != int(auto) else None
+            for act, auto in zip(clean_df["Actual MP"], clean_df["Auto MP"])
+        ]
 
-    st.session_state.line_data = clean_df[["Nama Proses", "Cycle Time Base (s)", "Allowance (%)", "Manual MP"]]
+    st.session_state.line_data = clean_df[["Nama Proses", "Cycle Time Base (s)", "Allowance (%)", "Manual MP"]].copy()
     st.session_state.committed_df = clean_df.copy()
-    st.session_state.sim_version = st.session_state.get("sim_version", 0) + 1
-    st.rerun()
-
-if "committed_df" not in st.session_state:
-    st.session_state.committed_df = build_display_df(st.session_state.line_data, takt_time_sec)
-    st.session_state.sim_version = 1
+    st.session_state.sim_version += 1
 
 df = st.session_state.committed_df.copy()
 df["Standard Time (s)"] = df["Cycle Time Base (s)"] * (1.0 + df["Allowance (%)"] / 100.0)
-sim_version = st.session_state.get("sim_version", 1)
+sim_version = st.session_state.sim_version
+
 if not df.empty and takt_time_sec > 0:
     df["Effective CT (s)"] = df["Standard Time (s)"] / df["Actual MP"]
 
