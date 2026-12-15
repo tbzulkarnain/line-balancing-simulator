@@ -735,18 +735,28 @@ if not df.empty and takt_time_sec > 0:
 
     st.components.v1.html(html_code, height=415, scrolling=False)
 
-    # --- STEP 3: YAMAZUMI CHART ---
+# --- STEP 3: YAMAZUMI CHART ---
     st.markdown("---")
     st.subheader("3. Yamazumi Chart (Effective CT vs Takt Time Analysis)")
 
+    over_takt_processes = df[df["Effective CT (s)"] > takt_time_sec]["Nama Proses"].tolist()
+    secondary_over_takt = [p for p in over_takt_processes if p != bottleneck_process]
+
     fig_bar = go.Figure()
-    colors = ['#EF4444' if i == bottleneck_idx else '#3B82F6' for i in range(len(df))]
+    colors = []
+    for i, row_item in df.iterrows():
+        if i == bottleneck_idx:
+            colors.append("#EF4444")  # Primary Bottleneck (Merah)
+        elif row_item["Effective CT (s)"] > takt_time_sec:
+            colors.append("#F59E0B")  # Over Takt Time / Secondary Constraint (Oranye)
+        else:
+            colors.append("#3B82F6")  # Within Takt Time (Biru)
 
     fig_bar.add_trace(go.Bar(
         x=df["Nama Proses"],
         y=df["Effective CT (s)"],
         text=[f"{ct:.1f}s (MP:{mp})" for ct, mp in zip(df["Effective CT (s)"], df["Actual MP"])],
-        textposition='auto',
+        textposition="auto",
         marker_color=colors
     ))
 
@@ -760,14 +770,26 @@ if not df.empty and takt_time_sec > 0:
     fig_bar.update_layout(height=380, template="plotly_white")
     st.plotly_chart(fig_bar, use_container_width=True, key=f"yamazumi_chart_{sim_version}")
 
+    if secondary_over_takt:
+        st.warning(
+            f"⚠️ **Over Takt Time (> {takt_time_sec:.1f}s)**: **{', '.join(secondary_over_takt)}** "
+            f"juga melebihi Takt Time sehingga aliran/antrean di line dapat tertahan sebelum mencapai bottleneck utama (**{bottleneck_process}**)."
+        )
+
     # --- STEP 4: INDUSTRIAL ENGINEERING (IE) EXECUTIVE SUMMARY ---
     st.markdown("---")
     st.subheader("📋 4. Industrial Engineering (IE) Executive Summary")
 
+    over_takt_note = (
+        f" Additionally, **{', '.join(secondary_over_takt)}** also exceeds Takt Time (`{takt_time_sec:.2f}s`), which can create upstream congestion/queuing and mask the true flow impact of the primary bottleneck."
+        if secondary_over_takt
+        else ""
+    )
+
     st.markdown(f"""
-    * **Bottleneck Identification & Action**: Process **`{bottleneck_process}`** acts as the primary constraint with an Effective CT of **`{max_ct:.2f}s`**. Instead of adding headcount (which degrades MP utilization), prioritize **method engineering** or **operator upskilling** to reduce cycle time.
+    * **Bottleneck Identification & Action**: Process **`{bottleneck_process}`** acts as the primary constraint with an Effective CT of **`{max_ct:.2f}s`** (vs Takt Time **`{takt_time_sec:.2f}s`**).{over_takt_note} Prioritize **method engineering**, **work balancing**, or **operator upskilling** before adding extra manpower.
     * **Key Performance Indicators (KPIs & Cost)**:
-      * **Manpower Utilization**: **`{mp_utilization:.1f}%`** *(Recommended standard: **85% or higher**).* If below target, optimize work allocation rather than adding workers.
+      * **Manpower Utilization**: **`{mp_utilization:.1f}%`** *(Recommended standard: **$\ge$ 85%**).* If below target, optimize work allocation rather than adding workers.
       * **Line Efficiency**: **`{line_efficiency:.1f}%`** *(Cycle time balance across stations).*
       * **Labor Productivity**: **`{labor_productivity:.1f} Pairs/Person/Hour`**.
       * **Labor Cost per Pair**: **`${labor_cost_per_pair_usd:,.2f} USD`** *(Calculated from monthly salary of Rp{monthly_salary_idr:,.0f}, FX rate of Rp{fx_rate:,.0f}, standard divider of **173 hours/month**, total manpower of `{total_actual_mp}`, and target production rate).*
